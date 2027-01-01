@@ -2,9 +2,11 @@
 # This file is part of Roach - https://github.com/jbremer/roach.
 # See the file 'docs/LICENSE.txt' for copying permission.
 
+import zlib
+
 import pytest
 
-from malduck import aplib, gzip, base64, lznt1
+from malduck import aplib, base64, gzip, lznt1, unhex
 
 
 def test_aplib():
@@ -33,6 +35,27 @@ def test_gzip():
     assert gzip(
         base64("H4sICCOZt1oCAzEtOQDLSM3JyVcozy/KSQEAhRFKDQsAAAA=")
     ) == b"hello world"
+
+
+def test_gzip_wbits():
+    # Raw DEFLATE (headerless) reproducer from issue #82
+    raw_deflate = unhex("0580b109000008c3ae0d3814141d7c3f4c3f7b4522")
+    assert gzip(raw_deflate, -15) == b"powershell"
+    assert gzip(raw_deflate, wbits=-zlib.MAX_WBITS) == b"powershell"
+    assert gzip.decompress(raw_deflate, -15) == b"powershell"
+
+    # Explicit wbits for gzip header (16 + MAX_WBITS) and auto-detect (32 + MAX_WBITS)
+    gzip_data = base64("H4sICCGZt1oEAzEtMQDLSM3JyVcozy/KSQEAhRFKDQsAAAA=")
+    assert gzip(gzip_data, 16 + zlib.MAX_WBITS) == b"hello world"
+    assert gzip(gzip_data, 32 + zlib.MAX_WBITS) == b"hello world"
+
+    # Explicit wbits=-15 bypasses gzip magic auto-detection even if payload starts with 1f8b08
+    with pytest.raises(zlib.error):
+        gzip(gzip_data, -zlib.MAX_WBITS)
+
+    # Without wbits, raw DEFLATE still raises zlib.error as before
+    with pytest.raises(zlib.error):
+        gzip(raw_deflate)
 
 
 def test_lznt1():
